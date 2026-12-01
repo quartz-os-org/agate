@@ -1,7 +1,7 @@
 # agate
 
 agate is the single package of native core utilities for quartz. Its
-commands are implemented from scratch. The package includes 61 commands.
+commands are implemented from scratch. The package includes 70 commands.
 
 | Area | Commands | Count |
 | --- | --- | ---: |
@@ -11,7 +11,42 @@ commands are implemented from scratch. The package includes 61 commands.
 | Read and process text | `cat`, `head`, `tail`, `wc`, `grep`, `cut`, `sort`, `uniq`, `tr`, `printf`, `tee`, `paste`, `join`, `split`, `sed`, `awk`, `comm`, `fold`, `fmt`, `nl` | 20 |
 | Compare, verify, and encode files | `cmp`, `diff`, `sha256sum`, `base64` | 4 |
 | Run commands and inspect the system | `env`, `timeout`, `xargs`, `date`, `sleep`, `seq`, `yes`, `id`, `whoami`, `uname`, `which` | 11 |
-| **Total** | | **61** |
+| Linux storage administration | `findmnt`, `lsblk`, `blkid`, `mount`, `umount`, `losetup`, `swapon`, `swapoff`, `fdisk` | 9 |
+| **Total** | | **70** |
+
+## Native Linux system tools
+
+agate implements the Linux tools quartz needs for storage inspection,
+installation, and recovery. It builds a private `libagate-storage.a`
+for typed mount records and filesystem probes. This is an internal C17
+interface.
+
+Upstream libmount covers mount and unmount contexts, mount table parsing,
+locking, monitoring, option maps, and path and tag caching. Linux already
+exposes each process's mount table in `/proc/self/mountinfo`, so agate can
+read that table and make explicit kernel calls for basic mount operations.
+Upstream libblkid covers device search, caching, filesystem and RAID
+signatures, partition tables, and block topology. Agate starts with
+bounded read-only probes on a specified file descriptor. Device
+enumeration comes from sysfs. Both choices keep the API small and avoid
+global caches. The upstream library ABIs and general compatibility
+options are outside this implementation.
+
+The installer and recovery tools can use agate for storage operations.
+The intended desktop interface is through libquartz and an authorized
+system service for privileged actions. The GNOME Files integration
+requires a separate patch once that interface is implemented.
+
+| Command | Supported form and behavior |
+| --- | --- |
+| `findmnt` | `findmnt [ABSOLUTE-MOUNTPOINT]` lists the caller's mounts or filters by an exact mount point. Output retains kernel escaping. |
+| `lsblk` | `lsblk` lists block devices from sysfs with major and minor number, size, and type. |
+| `blkid` | `blkid DEVICE...` recognizes ext2/3/4, Btrfs, XFS, FAT, and Linux swap signatures. It prints UUIDs for ext, Btrfs, and XFS. |
+| `mount` | `mount -t TYPE [-o OPTIONS] SOURCE TARGET` uses an explicit filesystem type and passes filesystem options to Linux. |
+| `umount` | `umount [-l] TARGET` detaches the mount, lazily with `-l`. |
+| `losetup` | `losetup -f [-r] [FILE]` finds a free loop device or attaches a backing file. `losetup -d DEVICE` detaches it. |
+| `swapon`, `swapoff` | Each accepts one device or swap file. |
+| `fdisk` | `fdisk -l DEVICE-OR-IMAGE` reads primary MBR entries or the primary GPT. `fdisk --create-mbr IMAGE SIZE-MIB` creates a new image with one Linux partition. Existing images and disks can be inspected. |
 
 ## Build and install
 

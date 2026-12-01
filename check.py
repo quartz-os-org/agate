@@ -6,9 +6,11 @@ import os
 from pathlib import Path
 import pwd
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 binaries = Path(sys.argv[1]).resolve()
 exercised = set()
@@ -153,5 +155,46 @@ with tempfile.TemporaryDirectory() as directory:
     assert run("uname", "-s") == b"Linux\n"
     assert run("which", "sh").endswith(b"/sh\n")
 
-assert len(exercised) == 61, len(exercised)
+    assert run("findmnt", "/").splitlines()[1].startswith(b"/\t")
+    run("findmnt", "/agate-nonexistent-mountpoint", code=1)
+    assert run("lsblk").startswith(b"NAME\tMAJ:MIN\tSIZE-BYTES\tTYPE\n")
+    image = bytearray(4096)
+    image[1080:1082] = b"\x53\xef"
+    image[1120] = 0x40
+    image[1128:1144] = bytes(range(16))
+    Path("ext.img").write_bytes(image)
+    assert run("blkid", "ext.img") == b"ext.img: TYPE=ext4 UUID=00010203-0405-0607-0809-0a0b0c0d0e0f\n"
+    run("blkid", "empty", code=1)
+
+    run("fdisk", "--create-mbr", "disk.img", 8)
+    assert Path("disk.img").stat().st_size == 8 * 1024 * 1024
+    assert b"1\t2048\t16383\t14336\t83\n" in run("fdisk", "-l", "disk.img")
+    run("fdisk", "--create-mbr", "disk.img", 16, code=1)
+    assert Path("disk.img").stat().st_size == 8 * 1024 * 1024
+
+    # A protective MBR and a primary GPT header with one partition.
+    gpt = bytearray(64 * 512)
+    gpt[450] = 0xee
+    gpt[510:512] = b"\x55\xaa"
+    table = bytearray(512)
+    table[0] = 1
+    struct.pack_into("<QQ", table, 32, 4, 30)
+    header = bytearray(512)
+    header[:8] = b"EFI PART"
+    struct.pack_into("<IIIIQQQQ", header, 8, 0x10000, 92, 0, 0, 1, 63, 3, 61)
+    struct.pack_into("<QIII", header, 72, 2, 4, 128, zlib.crc32(table))
+    struct.pack_into("<I", header, 16, zlib.crc32(header[:92]))
+    gpt[512:1024] = header
+    gpt[1024:1536] = table
+    Path("gpt.img").write_bytes(gpt)
+    assert b"1\t4\t30\t27\n" in run("fdisk", "-l", "gpt.img")
+    gpt[1024] ^= 1
+    Path("corrupt.img").write_bytes(gpt)
+    run("fdisk", "-l", "corrupt.img", code=1)
+
+    # Invalid invocations exercise command parsing without changing the host.
+    for command in ("mount", "umount", "losetup", "swapon", "swapoff"):
+        run(command, code=2)
+
+assert len(exercised) == 70, len(exercised)
 print(f"checked {len(exercised)} agate commands")
